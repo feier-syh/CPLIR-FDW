@@ -1,11 +1,11 @@
 # Sanitized excerpt for review. Dataset paths are placeholders.
-# CPLIR+FH v15 task-specific 变体：CT 去噪专家模型
+# CPLIR+FH task-specific 变体：CT 去噪专家模型
 # 用途：TAT 论文 Table 1（task-specific 协议）对比——每任务单独训练一个专家模型。
-# 与 v15 all-in-one 的差异：单模态训练集（仅 CT）、200k 预算、cosine 周期对齐 200k、
+# 与 all-in-one 的差异：单模态训练集（仅 CT）、200k 预算、cosine 周期对齐 200k、
 #   val 只留 CT_val。网络结构不变（use_ml_beta: true；b 表单模态 [1]，走广播分支）。
-# recipe 与 v15 逐字一致（同 seed/bs/lr/loss/AWL）。
-# 启动: cd CPLIR-main && python basicsr/train.py -opt options/Train_CPLIR_FH_Medical_v15_TS_CT.yml
-name: CPLIR_FH_Medical_v15_TS_CT
+# recipe 与 all-in-one 逐字一致（同 seed/bs/lr/loss/AWL）。
+# 启动: cd CPLIR-main && python basicsr/train.py -opt options/Train_CPLIR_FH_Medical_TS_CT.yml
+name: CPLIR_FH_Medical_TS_CT
 model_type: CPLIRModel
 scale: 1
 num_gpu: 1
@@ -52,7 +52,7 @@ network_g:
   num_expert: 1
   use_fractional_heat: true
   dynamic_heat: true
-  use_ml_beta: true              # v15 同构：单模态 b 表 [1]（广播）
+  use_ml_beta: true              # 同构：单模态 b 表 [1]（广播）
   use_gradient_checkpoint: true
 
 # path

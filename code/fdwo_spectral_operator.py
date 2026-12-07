@@ -19,7 +19,7 @@ import torch.nn.functional as F
 # ---------------------------------------------------------------------------
 class FractionalML2D_SD(nn.Module):
     """
-    v15：Mittag-Leffler 时间分数阶扩散-波算子（替换 FractionalHeat2D_SD 的 stretched 核）。
+    Mittag-Leffler 时间分数阶扩散-波算子（替换 FractionalHeat2D_SD 的 stretched 核）。
 
     核:  û(k) = û₀ · E_β( −(D·|k|)^α )   （Caputo 时间分数阶扩散-波方程 ∂_t^β u = −D(−Δ)^{α/2}u
     在 t=1 的精确解；β 为时间导数阶数）
@@ -82,7 +82,7 @@ class FractionalML2D_SD(nn.Module):
 
         object.__setattr__(self, '_alpha_param', alpha_param)
         object.__setattr__(self, '_d_param', d_param)
-        # v15：b_param 为 CPLIR 注册的 stage 共享 β 表 [n_mod]（init 使 β=1）
+        # b_param 为 CPLIR 注册的 stage 共享 β 表 [n_mod]（init 使 β=1）
         object.__setattr__(self, '_b_param', b_param)
         object.__setattr__(self, '_mod_idx_holder', mod_idx_holder)
 
@@ -92,7 +92,7 @@ class FractionalML2D_SD(nn.Module):
     def _get_D(self):
         """Return stage diffusion strength, optionally routed by modality.
 
-        A scalar preserves the v15 behavior.  A length-n_mod parameter is used by
+        A scalar preserves the default behavior.  A length-n_mod parameter is used by
         the D-routed variant and is selected with the same hard modality index as
         the beta table.  Missing modality metadata falls back to the mean so that
         the operator remains well-defined for blind probes.

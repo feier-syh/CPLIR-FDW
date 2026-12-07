@@ -1,5 +1,5 @@
 # Sanitized excerpt for review. Dataset paths are placeholders.
-# CPLIR+FH v15：Mittag-Leffler 时间分数阶扩散-波算子 + 模态路由 β 表（物理参数 MoE）
+# CPLIR+FH：Mittag-Leffler 时间分数阶扩散-波算子 + 模态路由 β 表（物理参数 MoE）
 # 相对 v2 的改动（recipe 逐字复刻，仅加 use_ml_beta）：
 #   network_g.use_ml_beta: true —— 核 W(k)=E_β(−(D|k|)^α)，β=0.8+0.5·sigmoid(b_stage[modality])，
 #     每 stage 一张 [3] β 表（33 标量，硬路由）；β=1 与 v2 等价启动（核级 diff 1.2e-7=fp32 舍入）。
@@ -7,8 +7,8 @@
 #     物理动机：电报方程方案因盆地拓扑缺陷（热核在参数边界、欠阻尼不可达）废弃，
 #     ML 族 β=1 为内点、双向一阶梯度非零。冒烟：experiment/smoke_ml_beta.py 全 OK。
 # 判别信号（10k 闸门）：MRI stage 的 β 是否显著离开 1；Avg 对 TAT@10k 34.32 / v2@10k 34.04。
-# 启动: cd CPLIR-main && python basicsr/train.py -opt options/Train_CPLIR_FH_Medical_v15.yml
-name: CPLIR_FH_Medical_v17_canonical_300k
+# 启动: cd CPLIR-main && python basicsr/train.py -opt options/Train_CPLIR_FH_Medical.yml
+name: CPLIR_FH_Medical
 model_type: CPLIRModel
 scale: 1
 num_gpu: 1
@@ -70,9 +70,7 @@ network_g:
   num_expert: 1
   use_fractional_heat: true      # false → 回退原版 MDTA 注意力（基线）
   dynamic_heat: true             # v2：每样本内容自适应 (g_α, g_D)，零初始化 → v1 等价启动
-  use_ml_beta: true              # fixed-order ML kernel
-  alpha_fixed: 0.7
-  beta_fixed: 1.0
+  use_ml_beta: true              # ML 扩散-波核 + 模态路由 β 表（33 标量）
   use_gradient_checkpoint: true  # v2：按 stage 梯度检查点（数值等价），支撑 bs=12
 
 # path
@@ -121,7 +119,7 @@ train:
     criterion: l1
 
 val:
-  val_freq: !!float 3e3   # v15：3k/6k/9k 早闸门（用户要求，替代 10k 首闸）
+  val_freq: !!float 3e3   # 3k/6k/9k 早闸门（用户要求，替代 10k 首闸）
   save_img: false
 
   metrics:
@@ -137,8 +135,8 @@ val:
 # logging settings
 logger:
   print_freq: 200
-  save_checkpoint_freq: !!float 1e4
-  use_tb_logger: false
+  save_checkpoint_freq: !!float 3e3   # 3k/6k/9k 早闸门需要对应检查点
+  use_tb_logger: true
   wandb:
     project: ~
     resume_id: ~
