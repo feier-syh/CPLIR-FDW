@@ -1,0 +1,147 @@
+# Sanitized excerpt for review. Dataset paths are placeholders.
+# CPLIR+FH v15：Mittag-Leffler 时间分数阶扩散-波算子 + 模态路由 β 表（物理参数 MoE）
+# 相对 v2 的改动（recipe 逐字复刻，仅加 use_ml_beta）：
+#   network_g.use_ml_beta: true —— 核 W(k)=E_β(−(D|k|)^α)，β=0.8+0.5·sigmoid(b_stage[modality])，
+#     每 stage 一张 [3] β 表（33 标量，硬路由）；β=1 与 v2 等价启动（核级 diff 1.2e-7=fp32 舍入）。
+#     β<1 亚扩散（高频代数拖尾，CT 方向）；β>1 扩散-波振荡（W<0 减性反锐化，MRI 方向）。
+#     物理动机：电报方程方案因盆地拓扑缺陷（热核在参数边界、欠阻尼不可达）废弃，
+#     ML 族 β=1 为内点、双向一阶梯度非零。冒烟：experiment/smoke_ml_beta.py 全 OK。
+# 判别信号（10k 闸门）：MRI stage 的 β 是否显著离开 1；Avg 对 TAT@10k 34.32 / v2@10k 34.04。
+# 启动: cd CPLIR-main && python basicsr/train.py -opt options/Train_CPLIR_FH_Medical_v15.yml
+name: CPLIR_FH_Medical_v15
+model_type: CPLIRModel
+scale: 1
+num_gpu: 1
+manual_seed: 42
+
+datasets:
+  train:
+    name: MedicalAllInOneTrain
+    type: MedicalPairedDataset
+    dataroot: /path/to/MedicalData
+    modalities: [CT, MRI, PET]
+    balance_modalities: true
+    gt_size: 128
+    use_hflip: true
+    use_rot: true
+    io_backend:
+      type: disk
+    num_worker_per_gpu: 6
+    # v2: bs=12（与 TAT 论文协议一致）+ 梯度检查点；v1 无检查点时 bs=12 会 OOM
+    batch_size_per_gpu: 12
+    dataset_enlarge_ratio: 1
+    prefetch_mode: ~
+
+  val_1:
+    name: CT_val
+    type: MedicalNiiDataset
+    dataroot: /path/to/MedicalData
+    modalities: [CT]
+    folder: validation
+    use_num: 8
+  val_2:
+    name: MRI_val
+    type: MedicalNiiDataset
+    dataroot: /path/to/MedicalData
+    modalities: [MRI]
+    folder: validation
+    use_num: 8
+  val_3:
+    name: PET_val
+    type: MedicalNiiDataset
+    dataroot: /path/to/MedicalData
+    modalities: [PET]
+    folder: validation
+    use_num: 8
+
+network_g:
+  type: CPLIR
+  inp_channels: 1
+  out_channels: 1
+  dim: 48
+  num_blocks: [4, 6, 6, 8]
+  num_refinement_blocks: 4
+  heads: [1, 2, 4, 8]
+  ffn_expansion_factor: 2.66
+  bias: false
+  LayerNorm_type: WithBias
+  decoder: true
+  prompt_len: 5
+  num_expert: 1
+  use_fractional_heat: true      # false → 回退原版 MDTA 注意力（基线）
+  dynamic_heat: true             # v2：每样本内容自适应 (g_α, g_D)，零初始化 → v1 等价启动
+  use_ml_beta: true              # v15：ML 扩散-波核 + 模态路由 β 表（33 标量）
+  use_gradient_checkpoint: true  # v2：按 stage 梯度检查点（数值等价），支撑 bs=12
+
+# path
+path:
+  pretrain_network_g: ~
+  strict_load_g: false
+  resume_state: ~
+
+# training settings
+train:
+  ema_decay: 0.999
+  neg_num: 2          # 每步负样本 prompt 前向次数（SPM 随机选非 top-k）
+  use_awl: true       # v2：样本级不确定度像素损失加权（TAT AWL 同款）
+
+  optim_g:
+    type: AdamW
+    lr: !!float 2e-4
+    weight_decay: 0.0
+    betas: [0.9, 0.99]
+
+  scheduler:
+    type: CosineAnnealingRestartLR
+    periods: [400000]        # 单周期 = 标准 cosine 400k（与 TAT 一致，无 restart 回退）
+    restart_weights: [1]
+    eta_min: !!float 1e-7
+
+  total_iter: 400000
+  warmup_iter: -1 # no warm up
+
+  # losses
+  pixel_opt:
+    type: L1Loss
+    loss_weight: 1.0
+    reduction: mean
+  perceptual_opt:     # Contrastive Prompt Regularization（VGG 特征空间，减法项）
+    type: PerceptualLoss_List
+    layer_weights:
+      relu1_2: 0.2
+      relu2_2: 0.3
+      relu3_3: 0.5
+    vgg_type: vgg16
+    use_input_norm: true
+    range_norm: false
+    perceptual_weight: 0.001
+    style_weight: 0.0
+    criterion: l1
+
+val:
+  val_freq: !!float 3e3   # v15：3k/6k/9k 早闸门（用户要求，替代 10k 首闸）
+  save_img: false
+
+  metrics:
+    psnr:
+      type: calculate_psnr
+      crop_border: 0
+      test_y_channel: false
+    ssim:
+      type: calculate_ssim
+      crop_border: 0
+      test_y_channel: false
+
+# logging settings
+logger:
+  print_freq: 200
+  save_checkpoint_freq: !!float 3e3   # v15：3k/6k/9k 早闸门需要对应检查点
+  use_tb_logger: true
+  wandb:
+    project: ~
+    resume_id: ~
+
+# dist training settings
+dist_params:
+  backend: nccl
+  port: 29500

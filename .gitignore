@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.pth
+*.pt
+*.ckpt
+*.state
+data/
+experiments/
+output/
+wandb/
+.DS_Store
