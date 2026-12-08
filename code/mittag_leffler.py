@@ -159,8 +159,8 @@ def mittag_leffler_torch(x, beta):
     series_mask = x <= xs
     # The integral also handles beta = 0.8 exactly, avoiding the gamma poles
     # of the asymptotic series at rational beta.
-    int_mask = (~series_mask) & (beta <= 0.8)
-    asym_mask = (~series_mask) & (beta > 0.8)
+    int_mask = (~series_mask) & (beta < 0.8)
+    asym_mask = (~series_mask) & (beta >= 0.8)
     out = torch.empty_like(x)
 
     def branch_inputs(mask, dummy_beta, dummy_x):
