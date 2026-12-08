@@ -17,6 +17,7 @@ evaluation pipeline.
 | `configs/cplir_all_in_one.yml` | All-in-one training config. |
 | `configs/cplir_ts_ct.yml` | Task-specific CT training config. |
 | `examples/quickstart.py` | Minimal evaluator check and one FDWO forward pass. |
+| `tests/test_mittag_leffler.py` | Regression tests, including the `beta=0.8, x=11.6` case. |
 
 Dataset paths in the configs are placeholders (`/path/to/MedicalData`).
 
@@ -28,7 +29,7 @@ python examples/quickstart.py
 python code/mittag_leffler_stable.py   # optional numerical self-test
 ```
 
-The FDWO block expects `[B, C, H, W]`.  When the learned strength is zero,
+The evaluator uses the adaptive two-branch scheme in `code/mittag_leffler.py`; `tests/test_mittag_leffler.py` checks the known `beta=0.8, x=11.6` value (`0.0210519`). The FDWO block expects `[B, C, H, W]`.  When the learned strength is zero,
 `D=0` makes the spectral branch the identity and the implementation returns
 the projected features directly, which is the self-pruning behavior described
 in the paper.
