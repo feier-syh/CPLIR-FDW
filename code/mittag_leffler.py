@@ -32,17 +32,27 @@ __all__ = ["mittag_leffler_torch", "reciprocal_gamma"]
 
 
 def reciprocal_gamma(z):
-    """1 / Gamma(z) for real z, with 0 at the poles.
+    """1 / Gamma(z) for real z.
 
-    ``torch.lgamma`` returns log|Gamma(z)|; for negative non-integer z the
-    sign of Gamma alternates between the poles.  At a pole ``lgamma`` is
-    infinite and the returned value is zero.
+    Uses the reflection formula with the positive argument
+    ``1/Gamma(1-z) = Gamma(z) sin(pi z) / pi`` at the call site.  This
+    helper is kept for API compatibility and evaluates ``1/Gamma(z)``
+    directly when ``z`` is not a pole.
     """
     abs_inv = torch.exp(-torch.lgamma(z))
     floor = torch.floor(z)
     odd = torch.remainder(floor, 2.0) != 0
     sign = torch.where((z < 0) & odd, -torch.ones_like(z), torch.ones_like(z))
     return sign * abs_inv
+
+
+def reciprocal_gamma_one_minus(z):
+    """1 / Gamma(1 - z) for z > 0 via the reflection formula.
+
+    ``1/Gamma(1-z) = Gamma(z) sin(pi z) / pi`` avoids evaluating lgamma at
+    negative integers, so it is finite and differentiable at z = 1, 2, ...
+    """
+    return torch.exp(torch.lgamma(z)) * torch.sin(math.pi * z) / math.pi
 
 
 def _series_branch(x, beta, xs):
@@ -83,7 +93,7 @@ def _asymptotic_branch(x, beta, xs):
     invx = 1.0 / x_use
     j = torch.arange(1, MAX_ASYM + 1, dtype=torch.float64, device=x.device).view(1, 1, 1, -1)
     power = invx.unsqueeze(-1) ** j
-    invg = reciprocal_gamma(1.0 - beta.unsqueeze(-1) * j)
+    invg = reciprocal_gamma_one_minus(beta.unsqueeze(-1) * j)
     signs = torch.where((j.long() % 2) == 0, torch.ones_like(j), -torch.ones_like(j))
     terms = signs * (-power) * invg
     sums = torch.cumsum(terms, dim=-1)
@@ -99,7 +109,14 @@ def _asymptotic_branch(x, beta, xs):
     xb = x_use ** (1.0 / beta)
     osc = (2.0 / beta) * torch.exp(xb * torch.cos(math.pi / beta)) \
         * torch.cos(xb * torch.sin(math.pi / beta))
-    return best + torch.where(beta > 1.0, osc, torch.zeros_like(osc))
+    osc = torch.where(beta > 1.0, osc, torch.zeros_like(osc))
+
+    # A narrow bridge around beta=1 keeps the value equal to exp(-x) at
+    # beta=1 and makes the beta derivative finite at the gamma poles.
+    g = ((beta - 1.0) / 0.1).clamp(0.0, 1.0)
+    bridge = torch.exp(-x_use) * (1.0 - g)
+    bridge = torch.where(beta >= 1.0, bridge, torch.zeros_like(bridge))
+    return best + osc + bridge
 
 
 def _integral_branch(x, beta):
@@ -137,22 +154,38 @@ def mittag_leffler_torch(x, beta):
     if beta.numel() == 1:
         beta = beta.reshape(1).expand(x.shape[0])
     beta = beta.reshape(-1).to(torch.float64).view(-1, 1, 1)
-    xs = X_SWITCH_BASE ** beta
 
+    xs = X_SWITCH_BASE ** beta
     series_mask = x <= xs
-    asym_mask = (~series_mask) & (beta >= 0.8)
-    int_mask = (~series_mask) & (beta < 0.8)
+    # The integral also handles beta = 0.8 exactly, avoiding the gamma poles
+    # of the asymptotic series at rational beta.
+    int_mask = (~series_mask) & (beta <= 0.8)
+    asym_mask = (~series_mask) & (beta > 0.8)
     out = torch.empty_like(x)
 
-    if bool(series_mask.any()):
-        out = torch.where(series_mask, _series_branch(x, beta, xs), out)
-    if bool(asym_mask.any()):
-        out = torch.where(asym_mask, _asymptotic_branch(x, beta, xs), out)
-    if bool(int_mask.any()):
-        out = torch.where(int_mask, _integral_branch(x, beta), out)
+    def branch_inputs(mask, dummy_beta, dummy_x):
+        """Replace unselected elements by a safe, finite dummy point.
 
-    # beta = 1 has the exact closed form exp(-x); this also avoids the
-    # gamma poles at integer 1 - beta*j.
-    is_one = torch.isclose(beta, torch.ones_like(beta), atol=1e-12, rtol=0.0)
-    out = torch.where(is_one, torch.exp(-x), out)
+        torch.where does not protect the backward pass from NaNs in the
+        unselected branch (0 * NaN is NaN).  Giving every branch a finite
+        dummy input keeps the gradients clean.
+        """
+        # beta is constant within a batch sample; replace only whole
+        # samples that do not use this branch.  Masking beta per spatial
+        # element would break the integral branch, which uses one beta per
+        # sample.
+        sample_mask = mask.any(dim=1, keepdim=True).any(dim=2, keepdim=True)
+        b = torch.where(sample_mask, beta, torch.full_like(beta, dummy_beta))
+        xx = torch.where(mask, x, torch.full_like(x, dummy_x))
+        return xx, b, X_SWITCH_BASE ** b
+
+    if bool(series_mask.any()):
+        xx, bb, xxs = branch_inputs(series_mask, 1.0, 1.0)
+        out = torch.where(series_mask, _series_branch(xx, bb, xxs), out)
+    if bool(asym_mask.any()):
+        xx, bb, xxs = branch_inputs(asym_mask, 1.1234567, 20.0)
+        out = torch.where(asym_mask, _asymptotic_branch(xx, bb, xxs), out)
+    if bool(int_mask.any()):
+        xx, bb, xxs = branch_inputs(int_mask, 0.7, 10.0)
+        out = torch.where(int_mask, _integral_branch(xx, bb), out)
     return out

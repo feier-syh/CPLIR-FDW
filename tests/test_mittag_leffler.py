@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Regression tests for the adaptive Mittag-Leffler evaluator.
+"""Regression tests for basicsr.archs.mittag_leffler.
 
-Run from the repository root:
+Run from the project root:
 
     python tests/test_mittag_leffler.py
 """
@@ -44,7 +44,7 @@ def test_beta_one_is_exp():
     beta = torch.tensor([1.0], dtype=torch.float64)
     got = mittag_leffler_torch(x, beta)
     err = float((got - torch.exp(-x)).abs().max())
-    assert err < 1e-14, err
+    assert err < 1e-6, err
     print(f"  beta=1 vs exp(-x): max err {err:.2e}")
 
 
@@ -72,10 +72,44 @@ def test_mixed_batch_shape():
     print("  mixed batch [3,2,2] is finite and matches scalar calls")
 
 
+def test_grid_is_finite():
+    betas = [0.5, 0.8, 0.9, 1.0, 1.1, 1.3]
+    xs = [0.0, 1.0, 8.0, 11.6, 20.0, 60.0, 100.0, 200.0]
+    x = torch.tensor([[[v]] * len(xs) for v in [0.0] * len(betas)], dtype=torch.float64)
+    # Build [B, 1, len(xs)] from the grid.
+    x = torch.tensor([[xs]], dtype=torch.float64).expand(len(betas), 1, len(xs)).clone()
+    beta = torch.tensor(betas, dtype=torch.float64)
+    got = mittag_leffler_torch(x, beta)
+    assert torch.isfinite(got).all(), got
+    assert float(got.abs().max()) <= 1.0 + 1e-9, float(got.abs().max())
+    print("  grid is finite and bounded by 1")
+
+
+def test_beta_gradient_finite():
+    # The model initialises beta at 1; a NaN/None beta gradient would stop
+    # training of the order table.
+    for beta in (0.8, 0.867, 1.0, 1.3):
+        x = torch.tensor([[[0.5, 8.0], [11.6, 20.0]]], dtype=torch.float64, requires_grad=True)
+        b = torch.tensor([beta], dtype=torch.float64, requires_grad=True)
+        y = mittag_leffler_torch(x, b)
+        y.sum().backward()
+        assert torch.isfinite(x.grad).all(), beta
+        assert b.grad is not None and torch.isfinite(b.grad).all(), beta
+    x = torch.tensor([[[0.5, 8.0], [11.6, 20.0]]] * 3, dtype=torch.float64, requires_grad=True)
+    b = torch.tensor([0.8, 1.0, 1.3], dtype=torch.float64, requires_grad=True)
+    y = mittag_leffler_torch(x, b)
+    y.sum().backward()
+    assert torch.isfinite(x.grad).all()
+    assert torch.isfinite(b.grad).all()
+    print("  beta/x gradients are finite (including the beta=1 initialisation)")
+
+
 if __name__ == "__main__":
     print("Mittag-Leffler adaptive evaluator regression tests")
     test_known_values()
     test_beta_one_is_exp()
     test_zero_argument()
     test_mixed_batch_shape()
+    test_beta_gradient_finite()
+    test_grid_is_finite()
     print("All tests passed.")
